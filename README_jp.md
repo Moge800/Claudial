@@ -124,8 +124,8 @@ go build -o claudial-daemon .                                  # Linux / macOS
 > **Linux:** Arch Linux で flash → daemon → BLE まで動作確認済みです — Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
 > **macOS:** ビルド・起動は可能ですが、動作未検証です。
 
-> **トークン消費について**
-> デーモンはポーリングのたびに `claude-haiku-4-5-20251001` へ最小限のAPIコール（input 8 + output 1 トークン）を行い、レスポンスのレートリミットヘッダーから使用率を取得します。デフォルトの 60 秒間隔（1日 1,440 回）では約 $0.019/日（月 約 $0.6）の消費で、Pro プランの日割り料金の 3% 未満です。
+> **使用量の取得方法**
+> デーモンは15分ごとに、Claude Code の `/usage` コマンドが使っている口から、セッションと週の使用率を取得します。認証には Claude Code のログイン情報を使います。メッセージを送らないので、トークンを消費せず、5時間枠を始めることもありません。この口は公式に文書化されておらず変わる可能性があります。また回数制限を Claude Code 自身の `/usage` と共有するため、間隔は5分より短くできません。取得の合間も、Dial には1分ごとに最新の値を送り直します。
 
 デーモンは **起動したままにしておく必要があります**。
 `install.bat` / `install.sh` のスタートアップ登録オプションを使うと PC 起動時に自動起動します。
@@ -138,8 +138,8 @@ go build -o claudial-daemon .                                  # Linux / macOS
 2. インストールフォルダの `claudial-daemon.exe` と `daemon.log` を削除
 3. スタートアップショートカットを削除：エクスプローラーで `shell:startup` を開き `Claudial.lnk` を削除
 
-> **認証の有効期限について**
-> Claude Code の認証トークンは数時間で失効します。デーモンが 401 エラーを出した場合は `claude login` を再実行してください。
+> **ログイン情報の更新について**
+> デーモンは Claude Code のログイン情報を `~/.claude/.credentials.json` から読みます。これは約8時間で期限が切れ、このファイルを更新するのはターミナルで動く Claude Code（`claude`）だけです。Claude デスクトップアプリはログイン情報を別の場所に保存します。Dial がオフライン画面になり、ログに `No usable token` と出ていたら、ターミナルで `claude` を一度起動してください（`claude login` でも構いません）。1分以内にデーモンが新しいログイン情報を読み込みます。
 
 **macOS で Dial を交換した場合**
 
@@ -159,7 +159,7 @@ macOSでは、保存済み機器が一度もない状態で発見に失敗した
 
 ```env
 CLAUDIAL_DEVICE_NAME=Claudial    # BLE デバイス名（ファームウェアと合わせる）
-CLAUDIAL_POLL_INTERVAL=60        # ポーリング間隔（秒）
+CLAUDIAL_POLL_INTERVAL=900       # 使用量の取得間隔（秒、最小 300）
 CLAUDIAL_SCAN_TIMEOUT=15         # BLE スキャンタイムアウト（秒）
 CLAUDIAL_LOG_MAX_MB=5            # daemon.log の上限（MB）。超えたら daemon.log.1 に退避（古い世代は1つだけ）
 ```
@@ -234,7 +234,7 @@ JSON ペイロード（daemon → device）:
 | `sr` | セッションリセットまでの時間 (分) |
 | `w` | 週間使用率 (%) |
 | `wr` | 週間リセットまでの時間 (分) |
-| `pi` | ポーリング間隔（秒）— デバイスがオフライン判定タイムアウトを動的算出するために使用（`pi×2+30s`）|
+| `pi` | 次の送信までの秒数（60以下）— デバイスがオフライン判定タイムアウトを動的算出するために使用（`pi×2+30s`）|
 | `ok` | 取得成功フラグ（`false` = トークンエラー → 即オフライン画面）|
 | `st` | 古い値フラグ — レート制限中など前回cached値を送るとき `true`。デバイスはゲージ色を暗くして表示 |
 
@@ -244,4 +244,4 @@ JSON ペイロード（daemon → device）:
 
 MIT — [LICENSE](LICENSE) 参照。
 
-[Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter) by [@HermannBjorgvin](https://github.com/HermannBjorgvin) にインスパイアされています。レートリミットヘッダーのポーリング方式は同プロジェクトを参考にしています。BLE UUID やその他の実装は独自のものです。
+[Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter) by [@HermannBjorgvin](https://github.com/HermannBjorgvin) にインスパイアされています。使用量の取得方法は同プロジェクトを参考にしています。BLE UUID やその他の実装は独自のものです。

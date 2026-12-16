@@ -154,8 +154,8 @@ const defaultEnvContent = `# Claudial daemon configuration
 # CLAUDIAL_DEVICE_NAME: BLE name of your M5Dial (set in firmware via long-press)
 CLAUDIAL_DEVICE_NAME=Claudial
 
-# CLAUDIAL_POLL_INTERVAL: how often to query Anthropic API, in whole seconds
-CLAUDIAL_POLL_INTERVAL=60
+# CLAUDIAL_POLL_INTERVAL: how often to read your usage, in whole seconds (minimum 300)
+CLAUDIAL_POLL_INTERVAL=900
 
 # CLAUDIAL_SCAN_TIMEOUT: BLE scan timeout per attempt, in whole seconds
 CLAUDIAL_SCAN_TIMEOUT=15

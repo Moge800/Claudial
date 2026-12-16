@@ -124,8 +124,8 @@ go build -o claudial-daemon .                                  # Linux / macOS
 > **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
 > **macOS:** The code compiles and runs, but has not been tested yet.
 
-> **Token usage**
-> The daemon fetches usage by making a minimal API call (`claude-haiku-4-5-20251001`, 8 input + 1 output tokens) every poll interval and reading the rate-limit headers from the response. At the default 60-second interval (1,440 calls/day) this costs roughly $0.019/day (~$0.6/month) — under 3% of a Pro plan's daily budget.
+> **How usage is read**
+> Every 15 minutes the daemon asks the endpoint behind Claude Code's `/usage` command for your session and weekly usage, signed in as you through Claude Code. It sends no message, so it uses no tokens and never starts a 5-hour window. The endpoint is not publicly documented and may change, and its rate limit is shared with Claude Code's own `/usage`, so the interval can't go below 5 minutes. Between readings the daemon resends the latest values to the Dial every minute.
 
 The daemon must **stay running** while you use Claude Code.
 Use the startup registration option in `install.bat` / `install.sh` to launch it automatically on boot.
@@ -138,8 +138,8 @@ Use the startup registration option in `install.bat` / `install.sh` to launch it
 2. Delete `claudial-daemon.exe` and `daemon.log` from the install folder
 3. Delete the startup shortcut: open `shell:startup` in Explorer and remove `Claudial.lnk`
 
-> **Token expiry**
-> Claude Code auth tokens expire after a few hours. If the daemon logs a 401 error, run `claude login` again.
+> **Keeping the sign-in fresh**
+> The daemon reads Claude Code's sign-in from `~/.claude/.credentials.json`. It expires after about 8 hours, and only Claude Code running in a terminal (`claude`) renews that file; the Claude desktop app keeps its sign-in elsewhere. If the Dial shows the offline screen and the log says `No usable token`, start `claude` in a terminal once (or run `claude login`). The daemon picks up the new sign-in within a minute.
 
 **Replacing a Dial on macOS**
 
@@ -159,7 +159,7 @@ Copy `daemon/.env.example` to `daemon/.env` and edit:
 
 ```env
 CLAUDIAL_DEVICE_NAME=Claudial    # BLE device name (must match firmware)
-CLAUDIAL_POLL_INTERVAL=60        # Polling interval in seconds
+CLAUDIAL_POLL_INTERVAL=900       # How often to read usage, in seconds (minimum 300)
 CLAUDIAL_SCAN_TIMEOUT=15         # BLE scan timeout in seconds
 CLAUDIAL_LOG_MAX_MB=5            # daemon.log size in MB before it moves to daemon.log.1 (one old file is kept)
 ```
@@ -234,7 +234,7 @@ JSON payload (daemon → device):
 | `sr` | Minutes until session reset |
 | `w` | Weekly usage (%) |
 | `wr` | Minutes until weekly reset |
-| `pi` | Poll interval (seconds) — used by the device to compute the offline timeout (`pi×2+30s`) |
+| `pi` | Seconds until the next packet (60 or less) — used by the device to compute the offline timeout (`pi×2+30s`) |
 | `ok` | Fetch success flag (`false` = token error; triggers immediate offline screen) |
 | `st` | Stale flag — `true` when sending a cached previous value (e.g. during rate limiting); device dims the gauge colors |
 
@@ -244,4 +244,4 @@ JSON payload (daemon → device):
 
 MIT — see [LICENSE](LICENSE).
 
-Inspired by [Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter) by [@HermannBjorgvin](https://github.com/HermannBjorgvin). The rate-limit header polling approach is inspired by that project; BLE UUIDs and all other implementation details are original.
+Inspired by [Clawdmeter](https://github.com/HermannBjorgvin/Clawdmeter) by [@HermannBjorgvin](https://github.com/HermannBjorgvin). The way usage is read is inspired by that project; BLE UUIDs and all other implementation details are original.
