@@ -139,7 +139,7 @@ go build -o claudial-daemon .                                  # Linux / macOS
 3. スタートアップショートカットを削除：エクスプローラーで `shell:startup` を開き `Claudial.lnk` を削除
 
 > **ログイン情報の更新について**
-> デーモンは Claude Code のログイン情報を `~/.claude/.credentials.json` から読みます。これは約8時間で期限が切れ、このファイルを更新するのはターミナルで動く Claude Code（`claude`）だけです。Claude デスクトップアプリはログイン情報を別の場所に保存します。Dial がオフライン画面になり、ログに `No usable token` と出ていたら、ターミナルで `claude` を一度起動してください（`claude login` でも構いません）。1分以内にデーモンが新しいログイン情報を読み込みます。
+> デーモンは Claude Code のログイン情報を `~/.claude/.credentials.json`（macOS では Keychain の `Claude Code-credentials`）から読みます。これは約8時間で期限が切れ、これを更新するのはターミナルで動く Claude Code（`claude`）だけです。Claude デスクトップアプリはログイン情報を別の場所に保存します。Dial がオフライン画面になり、ログに `No usable token` と出ていたら、ターミナルで `claude` を一度起動してください（`claude login` でも構いません）。1分以内にデーモンが新しいログイン情報を読み込みます。
 
 **macOS で Dial を交換した場合**
 

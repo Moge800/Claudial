@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +17,9 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -117,12 +120,21 @@ func loadToken() (string, error) {
 	if v := os.Getenv("APPDATA"); v != "" {
 		candidates = append(candidates, filepath.Join(v, "Claude", ".credentials.json"))
 	}
-	expired := false
-	for _, p := range candidates {
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			continue
+	var raws [][]byte
+	// macOS の Claude Code はログイン情報をファイルでなく Keychain に置くので、先にそちらを読む。
+	// On macOS, Claude Code keeps its sign-in in the Keychain rather than the file, so read that first.
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output(); err == nil {
+			raws = append(raws, decodeKeychain(out))
 		}
+	}
+	for _, p := range candidates {
+		if raw, err := os.ReadFile(p); err == nil {
+			raws = append(raws, raw)
+		}
+	}
+	expired := false
+	for _, raw := range raws {
 		tok, ok := extractToken(raw)
 		if !ok {
 			continue
@@ -139,6 +151,16 @@ func loadToken() (string, error) {
 		return "", errTokenExpired
 	}
 	return "", fmt.Errorf("accessToken not found in credentials")
+}
+
+// decodeKeychain は security -w の出力を JSON に戻す。中身によっては16進で出てくるため。
+// decodeKeychain turns `security -w` output back into JSON; depending on the contents it comes out as hex.
+func decodeKeychain(out []byte) []byte {
+	s := strings.TrimSpace(string(out))
+	if b, err := hex.DecodeString(s); err == nil {
+		return b
+	}
+	return []byte(s)
 }
 
 // oauthToken は Claude Code の認証情報のうち daemon が使う部分。

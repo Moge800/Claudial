@@ -139,7 +139,7 @@ Use the startup registration option in `install.bat` / `install.sh` to launch it
 3. Delete the startup shortcut: open `shell:startup` in Explorer and remove `Claudial.lnk`
 
 > **Keeping the sign-in fresh**
-> The daemon reads Claude Code's sign-in from `~/.claude/.credentials.json`. It expires after about 8 hours, and only Claude Code running in a terminal (`claude`) renews that file; the Claude desktop app keeps its sign-in elsewhere. If the Dial shows the offline screen and the log says `No usable token`, start `claude` in a terminal once (or run `claude login`). The daemon picks up the new sign-in within a minute.
+> The daemon reads Claude Code's sign-in from `~/.claude/.credentials.json` (on macOS, from the Keychain item `Claude Code-credentials`). It expires after about 8 hours, and only Claude Code running in a terminal (`claude`) renews it; the Claude desktop app keeps its sign-in elsewhere. If the Dial shows the offline screen and the log says `No usable token`, start `claude` in a terminal once (or run `claude login`). The daemon picks up the new sign-in within a minute.
 
 **Replacing a Dial on macOS**
 
