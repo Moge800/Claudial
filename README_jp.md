@@ -112,20 +112,22 @@ curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-da
 ./claudial-daemon
 ```
 
-#### 方法B — インストールスクリプト（ダウンロードかビルドかを選択）
+#### 方法B — インストールスクリプト
 
 ```
 # Windows: install.bat をダブルクリック、またはターミナルで実行
 daemon\install.bat
 ```
 
-スクリプト起動時にダウンロードか自己ビルド（Go必要）かを選択できます。スタートアップ登録や認証チェックも行います。
+`install.bat` では、ダウンロードか自己ビルド（Go必要）かを選択できます。スタートアップ登録や認証チェックも行います。
 
 ```
 # Linux（Arch でテスト済み）/ macOS（未テスト）
 chmod +x daemon/install.sh
 ./daemon/install.sh
 ```
+
+`install.sh` は必ずソースからビルドするので、Go が必要です。スタートアップ登録や認証チェックも行います。
 
 #### 方法C — 手動ビルド
 
@@ -136,7 +138,7 @@ go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
 > **Linux:** v0.4.0 を Arch Linux で flash → daemon → BLE まで動作確認済みです。現在の Bluetooth ライブラリでの接続と再接続も、Ubuntu 22.04 で確認しました — Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
-> **macOS:** MacBook Air で、手動ビルドしたデーモンの動作（デーモン → BLE）を確認済みです。Keychain からのログイン情報の読み取りと再接続も確認しました。`install.sh` は macOS では未検証です。
+> **macOS:** MacBook Air で、手動ビルドしたデーモンの動作（デーモン → BLE）を確認済みです。Keychain からのログイン情報の読み取りと再接続も確認しました。ビルド済みバイナリ（v0.7.1）でも Dial への接続を確認しています。`install.sh` は macOS では未検証です。
 
 > **使用量の取得方法**
 > デーモンは15分ごとに、Claude Code の `/usage` コマンドが使っている口から、セッションと週の使用率を取得します。認証には Claude Code のログイン情報を使います。メッセージを送らないので、トークンを消費せず、5時間枠を始めることもありません。この口は公式に文書化されておらず変わる可能性があります。また回数制限を Claude Code 自身の `/usage` と共有するため、間隔は5分より短くできません。取得の合間も、Dial には1分ごとに最新の値を送り直します。
