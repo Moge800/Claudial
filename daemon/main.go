@@ -735,8 +735,8 @@ func runSession(ctx context.Context, dev *bluetooth.Device, cfg config, cached *
 
 		token, err := loadToken()
 		if err != nil {
-			// トークンが無い・切れているうちはファイルだけを見直し、Claude Code が更新するのを待つ。
-			// While there is no valid token, only the file is re-read until Claude Code refreshes it.
+			// トークンが無い・切れているうちは保存先だけを見直し、Claude Code が更新するのを待つ。
+			// While there is no valid token, only the stored sign-in is re-read until Claude Code refreshes it.
 			if !tokenWarned {
 				log.Printf("No usable token (%v) — start Claude Code in a terminal to refresh it", err)
 				tokenWarned = true

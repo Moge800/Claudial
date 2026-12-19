@@ -122,7 +122,7 @@ go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
 > **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
-> **macOS:** The code compiles and runs, but has not been tested yet.
+> **macOS:** Verified on a MacBook Air with the manual build (daemon → BLE), including sign-in from the Keychain and reconnecting. `install.sh` has not been tested on macOS yet.
 
 > **How usage is read**
 > Every 15 minutes the daemon asks the endpoint behind Claude Code's `/usage` command for your session and weekly usage, signed in as you through Claude Code. It sends no message, so it uses no tokens and never starts a 5-hour window. The endpoint is not publicly documented and may change, and its rate limit is shared with Claude Code's own `/usage`, so the interval can't go below 5 minutes. Between readings the daemon resends the latest values to the Dial every minute.

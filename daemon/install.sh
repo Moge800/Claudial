@@ -149,7 +149,8 @@ echo
 # claude login チェック
 echo "[3/3] Claude 認証チェック"
 CRED="$HOME/.claude/.credentials.json"
-if [[ -f "$CRED" ]]; then
+# macOS の Claude Code はログイン情報を Keychain に置く（ここでは有無だけを見て、中身は読まない）
+if [[ -f "$CRED" ]] || { [[ "$OSTYPE" == "darwin"* ]] && /usr/bin/security find-generic-password -s "Claude Code-credentials" &>/dev/null; }; then
     echo "[OK] 認証情報が見つかりました。"
 else
     echo "[WARN] 認証情報が見つかりません。"
