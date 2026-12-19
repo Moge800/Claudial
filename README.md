@@ -135,7 +135,7 @@ go build -ldflags "-H=windowsgui" -o claudial-daemon.exe .   # Windows
 go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
-> **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) with v0.4.0; later versions have not been tested with a Dial on Linux — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
+> **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) with v0.4.0. Connecting and reconnecting were checked again on Ubuntu 22.04 with the current Bluetooth library — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
 > **macOS:** Verified on a MacBook Air with the manual build (daemon → BLE), including sign-in from the Keychain and reconnecting. `install.sh` has not been tested on macOS yet.
 
 > **How usage is read**

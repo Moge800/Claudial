@@ -135,7 +135,7 @@ go build -ldflags "-H=windowsgui" -o claudial-daemon.exe .   # Windows
 go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
-> **Linux:** v0.4.0 を Arch Linux で flash → daemon → BLE まで動作確認済みです（以降の版は Linux と Dial の組み合わせでは未確認）— Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
+> **Linux:** v0.4.0 を Arch Linux で flash → daemon → BLE まで動作確認済みです。現在の Bluetooth ライブラリでの接続と再接続も、Ubuntu 22.04 で確認しました — Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
 > **macOS:** MacBook Air で、手動ビルドしたデーモンの動作（デーモン → BLE）を確認済みです。Keychain からのログイン情報の読み取りと再接続も確認しました。`install.sh` は macOS では未検証です。
 
 > **使用量の取得方法**
