@@ -222,3 +222,124 @@ func TestRotatingFileKeepsAllLinesWhenRenameFails(t *testing.T) {
 		t.Fatalf("daemon.log = %q, want all %d lines", got, 6)
 	}
 }
+
+// usageBody is trimmed from a real /api/oauth/usage response.
+const usageBody = `{
+  "five_hour": {"utilization": 12.0, "utilization_precise": 11.9, "resets_at": "2026-12-16T17:40:00.713775+00:00"},
+  "seven_day": {"utilization": 16.0, "utilization_precise": 15.1, "resets_at": "2026-12-22T19:00:00.713795+00:00"},
+  "seven_day_opus": null,
+  "extra_usage": {"is_enabled": false},
+  "limits": [{"kind": "session", "percent": 12}]
+}`
+
+func TestParseUsage(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 40, 0, 0, time.UTC)
+	p, err := parseUsage([]byte(usageBody), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := payload{S: 12, SR: 300, W: 16, WR: 9020, Ok: true}
+	if *p != want {
+		t.Fatalf("parseUsage = %+v, want %+v", *p, want)
+	}
+}
+
+func TestParseUsageNullAndOutOfRangeWindows(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	p, err := parseUsage([]byte(`{"five_hour": null, "seven_day": {"utilization": 140, "resets_at": "2026-12-16T11:00:00Z"}}`), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No 5-hour window yet reads as 0%; a percentage above 100 is clamped; a past reset is 0 minutes away.
+	if want := (payload{S: 0, SR: 0, W: 100, WR: 0, Ok: true}); *p != want {
+		t.Fatalf("parseUsage = %+v, want %+v", *p, want)
+	}
+	for _, body := range []string{`{"five_hour": null, "seven_day": null}`, `{}`, `not json`} {
+		if _, err := parseUsage([]byte(body), now); err == nil {
+			t.Fatalf("parseUsage(%s) accepted a body without usage", body)
+		}
+	}
+}
+
+func TestExtractTokenReadsOnlyClaudeToken(t *testing.T) {
+	// An empty Claude token must never fall back to another service's token in the same file.
+	raw := `{"claudeAiOauth": {"accessToken": "", "expiresAt": 0},
+	         "mcpOAuth": {"plugin:github:github|x": {"accessToken": "github-token"}}}`
+	if tok, ok := extractToken([]byte(raw)); ok {
+		t.Fatalf("extractToken returned %q from a file without a Claude token", tok.AccessToken)
+	}
+
+	raw = `{"claudeAiOauth": {"accessToken": "claude-token", "expiresAt": 1797000000000},
+	        "mcpOAuth": {"plugin:github:github|x": {"accessToken": "github-token"}}}`
+	tok, ok := extractToken([]byte(raw))
+	if !ok || tok.AccessToken != "claude-token" || tok.ExpiresAt != 1797000000000 {
+		t.Fatalf("extractToken = %+v, %v; want the claudeAiOauth token", tok, ok)
+	}
+
+	if tok, ok := extractToken([]byte(`{"accessToken": "bare-token"}`)); !ok || tok.AccessToken != "bare-token" {
+		t.Fatalf("extractToken = %+v, %v; want the bare token object", tok, ok)
+	}
+	if _, ok := extractToken([]byte(`"accessToken": "x"`)); ok {
+		t.Fatal("extractToken accepted text that is not a JSON object")
+	}
+}
+
+func TestOAuthTokenExpired(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		expiresAt time.Time
+		zero      bool
+		want      bool
+	}{
+		{expiresAt: now.Add(time.Hour), want: false},
+		{expiresAt: now.Add(30 * time.Second), want: true}, // within the minute of slack
+		{expiresAt: now.Add(-time.Hour), want: true},
+		{zero: true, want: false}, // unknown expiry: try it
+	} {
+		tok := oauthToken{AccessToken: "x"}
+		if !tc.zero {
+			tok.ExpiresAt = tc.expiresAt.UnixMilli()
+		}
+		if got := tok.expired(now); got != tc.want {
+			t.Fatalf("expired(%+v) = %v, want %v", tok, got, tc.want)
+		}
+	}
+}
+
+func TestPollIntervalDefaultAndFloor(t *testing.T) {
+	t.Setenv("CLAUDIAL_POLL_INTERVAL", "")
+	if got := loadConfig().pollInterval; got != 15*time.Minute {
+		t.Fatalf("default poll interval = %s, want 15m", got)
+	}
+	// The old template wrote 60; it must not hammer the endpoint.
+	t.Setenv("CLAUDIAL_POLL_INTERVAL", "60")
+	if got := loadConfig().pollInterval; got != 5*time.Minute {
+		t.Fatalf("poll interval from 60 = %s, want the 5m floor", got)
+	}
+	t.Setenv("CLAUDIAL_POLL_INTERVAL", "1800")
+	if got := loadConfig().pollInterval; got != 30*time.Minute {
+		t.Fatalf("poll interval from 1800 = %s, want 30m", got)
+	}
+}
+
+func TestTokenRenewed(t *testing.T) {
+	load := func(token string, err error) func() (string, error) {
+		return func() (string, error) { return token, err }
+	}
+	tests := []struct {
+		name    string
+		refused string
+		load    func() (string, error)
+		want    bool
+	}{
+		{"nothing refused", "", load("new", nil), false},
+		{"still the refused token", "old", load("old", nil), false},
+		{"renewed", "old", load("new", nil), true},
+		{"no usable token", "old", load("", errTokenExpired), false},
+	}
+	for _, tt := range tests {
+		if got := tokenRenewed(tt.refused, tt.load); got != tt.want {
+			t.Errorf("%s: tokenRenewed() = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

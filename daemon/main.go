@@ -1,11 +1,12 @@
 // Claudial daemon — Claude Code usage monitor via BLE.
 //
-// Usage data is read from rate-limit headers returned by the Anthropic API,
-// following the approach used by Clawdmeter (github.com/HermannBjorgvin/Clawdmeter).
+// Usage is read from the endpoint behind Claude Code's /usage with the user's
+// Claude Code sign-in, as Clawdmeter (github.com/HermannBjorgvin/Clawdmeter)
+// does while idle. It sends no message, so it spends no tokens and never starts
+// a 5-hour window.
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,24 +26,30 @@ import (
 )
 
 const (
-	apiURL               = "https://api.anthropic.com/v1/messages"
+	usageURL             = "https://api.anthropic.com/api/oauth/usage"
 	rxUUID               = "29590732-a70c-4ea9-a739-000000000002"
-	maxRetryWait         = 5 * time.Minute
+	maxRetryWait         = time.Hour
 	initialScanRetryWait = 5 * time.Second
 	maxScanRetryWait     = time.Hour
+	// usage エンドポイントはアカウント単位で厳しく回数制限され、その枠は Claude Code 自身の /usage と共有。
+	// The usage endpoint is tightly rate-limited per account, sharing its budget with Claude Code's own /usage.
+	defaultPollInterval = 15 * time.Minute
+	minPollInterval     = 5 * time.Minute
+	// Dial へは取得間隔とは別にこの間隔で最新値を送り直し、BLE の切断を早く検知する。
+	// The latest reading is resent to the Dial this often, independent of polling, so a dropped
+	// BLE link is noticed quickly.
+	heartbeatInterval = time.Minute
 )
 
-// retryExpired は fetchUsage が 401 を返すときの専用センチネル値。
-// retryExpired is the sentinel returned by fetchUsage on HTTP 401.
+// retryExpired は fetchUsage がトークンを拒否された（401/403）ときの専用センチネル値。
+// retryExpired is the sentinel returned by fetchUsage when the token is refused (401/403).
 // 負の Retry-After 日時と区別するため time.Duration の最小値を使う。
 // Using MinInt64 distinguishes it from a legitimate negative Retry-After date.
 const retryExpired = time.Duration(-1 << 63)
 
-// errTokenExpired は401時にrunSession→runへ伝えるためのセンチネルエラー。
-// errTokenExpired is the sentinel error propagated from runSession to run on HTTP 401.
+// errTokenExpired は保存されたトークンが期限切れのときに loadToken が返す。
+// errTokenExpired is returned by loadToken when the stored token has expired.
 var errTokenExpired = errors.New("token expired")
-
-var apiBody = []byte(`{"model":"claude-haiku-4-5-20251001","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}`)
 
 // ---- config ----
 
@@ -66,7 +72,7 @@ func loadConfig() config {
 
 	cfg := config{
 		deviceName:   "Claudial",
-		pollInterval: 60 * time.Second,
+		pollInterval: defaultPollInterval,
 		scanTimeout:  15 * time.Second,
 		logMaxBytes:  5 << 20,
 	}
@@ -75,7 +81,9 @@ func loadConfig() config {
 	}
 	if v := os.Getenv("CLAUDIAL_POLL_INTERVAL"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			cfg.pollInterval = time.Duration(n) * time.Second
+			// 旧既定値 60 の .env が残っていても、Claude Code と共有の回数制限を食い潰さない。
+			// Keeps an old .env with the former default of 60 from draining the limit shared with Claude Code.
+			cfg.pollInterval = max(time.Duration(n)*time.Second, minPollInterval)
 		}
 	}
 	if v := os.Getenv("CLAUDIAL_SCAN_TIMEOUT"); v != "" {
@@ -109,37 +117,60 @@ func loadToken() (string, error) {
 	if v := os.Getenv("APPDATA"); v != "" {
 		candidates = append(candidates, filepath.Join(v, "Claude", ".credentials.json"))
 	}
+	expired := false
 	for _, p := range candidates {
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			continue
 		}
-		if tok := extractToken(raw); tok != "" {
-			return tok, nil
+		tok, ok := extractToken(raw)
+		if !ok {
+			continue
 		}
+		// 期限切れのトークンで呼ぶと 401 が続き、やがて 429 に変わるので使わない。
+		// An expired token only earns 401s, which turn into 429s, so it is not used.
+		if tok.expired(time.Now()) {
+			expired = true
+			continue
+		}
+		return tok.AccessToken, nil
+	}
+	if expired {
+		return "", errTokenExpired
 	}
 	return "", fmt.Errorf("accessToken not found in credentials")
 }
 
-func extractToken(raw []byte) string {
-	var data map[string]any
-	if err := json.Unmarshal(raw, &data); err == nil {
-		if tok, ok := data["accessToken"].(string); ok && tok != "" {
-			return tok
-		}
-		for _, v := range data {
-			if m, ok := v.(map[string]any); ok {
-				if tok, ok := m["accessToken"].(string); ok && tok != "" {
-					return tok
-				}
-			}
-		}
+// oauthToken は Claude Code の認証情報のうち daemon が使う部分。
+// oauthToken is the part of Claude Code's credentials the daemon uses.
+type oauthToken struct {
+	AccessToken string `json:"accessToken"`
+	ExpiresAt   int64  `json:"expiresAt"` // UNIX ミリ秒、0 は不明 / unix milliseconds, 0 if unknown
+}
+
+// expired は、期限が分かっていて1分以内に切れるとき true。
+// expired reports whether the token is known to expire within a minute of now.
+func (t oauthToken) expired(now time.Time) bool {
+	return t.ExpiresAt > 0 && time.UnixMilli(t.ExpiresAt).Before(now.Add(time.Minute))
+}
+
+// extractToken は Claude 自身のトークンだけを読む。同じファイルに MCP サーバー用のトークン（mcpOAuth）も
+// 入るため、claudeAiOauth（またはトークンだけの旧形式）以外は読まない。
+// extractToken reads only Claude's own token. The same file holds MCP servers' tokens (mcpOAuth),
+// which must never be sent to Anthropic, so nothing but claudeAiOauth (or a bare token object) is read.
+func extractToken(raw []byte) (oauthToken, bool) {
+	var file struct {
+		oauthToken
+		ClaudeAiOauth *oauthToken `json:"claudeAiOauth"`
 	}
-	re := regexp.MustCompile(`"accessToken"\s*:\s*"([^"]+)"`)
-	if m := re.FindSubmatch(raw); m != nil {
-		return string(m[1])
+	if err := json.Unmarshal(raw, &file); err != nil {
+		return oauthToken{}, false
 	}
-	return ""
+	tok := file.oauthToken
+	if file.ClaudeAiOauth != nil {
+		tok = *file.ClaudeAiOauth
+	}
+	return tok, tok.AccessToken != ""
 }
 
 // ---- API ----
@@ -149,7 +180,7 @@ type payload struct {
 	SR int  `json:"sr"`
 	W  int  `json:"w"`
 	WR int  `json:"wr"`
-	PI int  `json:"pi"` // ポーリング間隔（秒）— M5側のタイムアウト算出用 / poll interval (sec) — used by M5 to derive its timeout
+	PI int  `json:"pi"` // 次の送信までの秒数 — M5側のタイムアウト算出用 / seconds until the next packet — used by M5 to derive its timeout
 	Ok bool `json:"ok"` // 取得成功フラグ / fetch success flag
 	St bool `json:"st"` // 値が古い（cachedフォールバック）/ value is stale (cached fallback)
 }
@@ -164,16 +195,25 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
+// tokenRenewed は、エンドポイントに拒否されたトークンが新しいものに替わっていれば true。
+// tokenRenewed reports whether the token the endpoint refused has been replaced by a new one.
+func tokenRenewed(refused string, load func() (string, error)) bool {
+	if refused == "" {
+		return false
+	}
+	token, err := load()
+	return err == nil && token != refused
+}
+
 func fetchUsage(ctx context.Context, token string, cfg config) (p *payload, retryAfter time.Duration) {
-	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(apiBody))
+	req, err := http.NewRequestWithContext(ctx, "GET", usageURL, nil)
 	if err != nil {
 		log.Printf("request build error: %v", err)
 		return nil, 0
 	}
-	req.Header.Set("anthropic-version", "2023-06-01")
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "claude-code/2.1.5")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "claudial-daemon")
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	client := &http.Client{Timeout: 20 * time.Second}
@@ -212,62 +252,72 @@ func fetchUsage(ctx context.Context, token string, cfg config) (p *payload, retr
 		log.Printf("Rate limited. Retry after %.0fs", wait.Seconds())
 		return nil, wait
 	}
-	if resp.StatusCode == 401 {
-		log.Printf("API HTTP 401: token expired — run 'claude login' to refresh, then daemon will retry automatically")
-		return nil, retryExpired // 専用センチネルで401を通知 / dedicated sentinel for 401
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		log.Printf("Usage endpoint HTTP %d: token refused — start Claude Code in a terminal to refresh it", resp.StatusCode)
+		return nil, retryExpired // 専用センチネルで拒否を通知 / dedicated sentinel for a refused token
 	}
 	if resp.StatusCode >= 400 {
-		log.Printf("API HTTP %d", resp.StatusCode)
+		log.Printf("Usage endpoint HTTP %d", resp.StatusCode)
 		return nil, 0
 	}
 
-	now := float64(time.Now().Unix())
-
-	hdr := func(name string) string { return resp.Header.Get(name) }
-
-	pct := func(util string) (int, bool) {
-		f, err := strconv.ParseFloat(strings.TrimSpace(util), 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-			return 0, false
-		}
-		// float空間でクランプしてからintへ変換 — 極端な値でのオーバーフローを防ぐ。
-		// Clamp in float space before converting to int to avoid overflow on extreme values.
-		return int(math.Round(math.Max(0, math.Min(1, f)) * 100)), true
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		log.Printf("Usage response read error: %v — falling back to cache", err)
+		return nil, 0
 	}
+	p, err = parseUsage(body, time.Now())
+	if err != nil {
+		log.Printf("Usage response unreadable: %v — falling back to cache", err)
+		return nil, 0
+	}
+	return p, 0
+}
 
-	resetMin := func(ts string) int {
-		f, err := strconv.ParseFloat(strings.TrimSpace(ts), 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+// usageWindow は /api/oauth/usage の five_hour / seven_day の1枠。
+// usageWindow is one of the five_hour / seven_day windows from /api/oauth/usage.
+type usageWindow struct {
+	Utilization *float64 `json:"utilization"` // 0〜100
+	ResetsAt    string   `json:"resets_at"`   // RFC 3339
+}
+
+// parseUsage は /api/oauth/usage の本文を payload にする。null の枠（5時間枠が始まっていない等）は 0% として扱う。
+// parseUsage turns an /api/oauth/usage body into a payload. A null window (such as a 5-hour
+// window that hasn't started) reads as 0%.
+func parseUsage(body []byte, now time.Time) (*payload, error) {
+	var r struct {
+		FiveHour *usageWindow `json:"five_hour"`
+		SevenDay *usageWindow `json:"seven_day"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return nil, err
+	}
+	if r.FiveHour == nil && r.SevenDay == nil {
+		return nil, errors.New("no usage windows")
+	}
+	pct := func(w *usageWindow) int {
+		if w == nil || w.Utilization == nil {
 			return 0
 		}
-		mins := (f - now) / 60.0
-		if mins < 0 {
+		return int(math.Round(math.Max(0, math.Min(100, *w.Utilization))))
+	}
+	resetMin := func(w *usageWindow) int {
+		if w == nil {
 			return 0
 		}
-		return int(math.Round(mins))
-	}
-
-	sUtil := hdr("anthropic-ratelimit-unified-5h-utilization")
-	wUtil := hdr("anthropic-ratelimit-unified-7d-utilization")
-	// 主要ヘッダーが欠落または不正値の場合はキャッシュへフォールバック
-	// Treat missing or unparseable key headers as a fetch failure.
-	if sUtil == "" || wUtil == "" {
-		log.Printf("Rate-limit headers missing in 2xx response — falling back to cache")
-		return nil, 0
-	}
-	sPct, sOk := pct(sUtil)
-	wPct, wOk := pct(wUtil)
-	if !sOk || !wOk {
-		log.Printf("Rate-limit headers unparseable (s=%q w=%q) — falling back to cache", sUtil, wUtil)
-		return nil, 0
+		t, err := time.Parse(time.RFC3339, w.ResetsAt)
+		if err != nil || !t.After(now) {
+			return 0
+		}
+		return int(math.Round(t.Sub(now).Minutes()))
 	}
 	return &payload{
-		S:  sPct,
-		SR: resetMin(hdr("anthropic-ratelimit-unified-5h-reset")),
-		W:  wPct,
-		WR: resetMin(hdr("anthropic-ratelimit-unified-7d-reset")),
+		S:  pct(r.FiveHour),
+		SR: resetMin(r.FiveHour),
+		W:  pct(r.SevenDay),
+		WR: resetMin(r.SevenDay),
 		Ok: true,
-	}, 0
+	}, nil
 }
 
 // ---- BLE ----
@@ -458,7 +508,11 @@ func run(ctx context.Context, cfg config) error {
 	// The caller enables the adapter once — run() may be called repeatedly by the
 	// restart loop, and re-Enable would error on Windows.
 
-	var cached *payload // セッションをまたいで最後の正常値を保持 / keep last good value across sessions
+	var cached *payload // セッションをまたいで Dial に見せる値を保持 / what the Dial should show, kept across sessions
+	// 再接続のたびに取得し直すと回数制限を食うので、次の取得時刻も接続をまたいで保持する。
+	// Refetching on every reconnect would drain the rate limit, so the next fetch time survives reconnects too.
+	var nextFetch time.Time
+	var refused string // エンドポイントに拒否されたトークン / the token the endpoint refused, if any
 	knownAddr, haveKnown := loadAddress(cfg.deviceName)
 	waiting := false // 接続待ちログを一度だけ出すためのフラグ / log the waiting state only once
 	scanRetryWait := time.Duration(0)
@@ -554,59 +608,17 @@ func run(ctx context.Context, cfg config) error {
 		scanRetryWait = 0
 		log.Println("Connected!")
 
-		token, err := loadToken()
-		if err != nil {
-			if ctx.Err() != nil {
-				dev.Disconnect()
-				return nil
-			}
-			// RX characteristicがまだ未取得のため ok:false は送れない。
-			// Cannot send ok:false here — RX characteristic not yet discovered.
-			// デバイスはBLEタイムアウト後にオフライン画面を表示する。
-			// Device will show offline screen after BLE timeout.
-			log.Printf("Token load error: %v. Retrying in 5s...", err)
-			dev.Disconnect()
-			select {
-			case <-time.After(5 * time.Second):
-			case <-ctx.Done():
-				return nil
-			}
-			continue
-		}
-		if err := runSession(ctx, &dev, token, cfg, &cached); err != nil {
+		if err := runSession(ctx, &dev, cfg, &cached, &nextFetch, &refused); err != nil {
 			dev.Disconnect()
 			if ctx.Err() != nil {
 				return nil // キャンセルによるセッション終了は正常 / clean exit on cancel
 			}
-			if errors.Is(err, errTokenExpired) {
-				// 401 は再接続してもすぐ失敗するため、60秒待ってからリトライ。
-				// 401 will fail again immediately — wait 60s before reconnecting.
-				// time.After はキャンセル時にタイマーが残るため NewTimer を使う。
-				// Use NewTimer so we can stop it on cancel, avoiding timer leaks.
-				log.Printf("Token expired. Waiting 60s before retry — run 'claude login' to refresh.")
-				t401 := time.NewTimer(60 * time.Second)
-				select {
-				case <-t401.C:
-				case <-ctx.Done():
-					t401.Stop()
-					return nil
-				}
-			} else {
-				log.Printf("Session error: %v", err)
-			}
+			log.Printf("Session error: %v", err)
 		} else {
 			dev.Disconnect()
 		}
 		log.Println("Disconnected. Reconnecting...")
 	}
-}
-
-// sendError は ok:false をデバイスに送信してオフライン画面を表示させる。
-// sendError sends ok:false to the device to trigger the offline screen.
-func sendError(rx bluetooth.DeviceCharacteristic) {
-	data, _ := json.Marshal(&payload{Ok: false})
-	_, _ = rx.WriteWithoutResponse(data)
-	log.Printf("Sent error: %s", data)
 }
 
 func mustUUID(s string) bluetooth.UUID {
@@ -617,7 +629,7 @@ func mustUUID(s string) bluetooth.UUID {
 	return u
 }
 
-func runSession(ctx context.Context, dev *bluetooth.Device, token string, cfg config, cached **payload) error {
+func runSession(ctx context.Context, dev *bluetooth.Device, cfg config, cached **payload, nextFetch *time.Time, refused *string) error {
 	// Connect完了後にキャンセルが到着していた場合はDiscoverServices（非対応）の前に終了する。
 	// Exit before DiscoverServices (non-cancellable) if ctx was cancelled after Connect returned.
 	if ctx.Err() != nil {
@@ -670,23 +682,49 @@ func runSession(ctx context.Context, dev *bluetooth.Device, token string, cfg co
 	}
 	rx := chars[0]
 
-	// 接続直後、前セッションの cached があればすぐ送って No data を解消
-	// Right after connecting, send the previous session's cached value to clear "No data".
-	// キャンセル後はBLE書き込みをスキップ / Skip BLE write if already cancelled.
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if *cached != nil {
-		(*cached).PI = int(cfg.pollInterval.Seconds())
-		(*cached).St = true // 再接続直後はまだフェッチ前 = 古い値 / not yet re-fetched = stale
-		if data, err := json.Marshal(*cached); err == nil {
-			if _, err := rx.WriteWithoutResponse(data); err == nil {
-				log.Printf("Sent cached on connect: %s", data)
-			}
-		}
-	}
-
+	tokenWarned := false // トークン不在のログを一度だけ出す / log a missing token only once
 	for {
+		// キャンセル後はBLE書き込みもエンドポイント呼び出しもしない / No BLE write or endpoint call after cancel.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		// 次の取得時刻までは、再接続直後でもエンドポイントを呼ばず、手元の値を一定間隔で送り直す。
+		// Until the next fetch is due, reconnects included, the endpoint is left alone and the
+		// current value is resent every heartbeat.
+		// 例外は拒否されたトークンが更新されたときで、待たずに取得する。
+		// The exception is a refused token that has been renewed: that is fetched with at once.
+		if wait := time.Until(*nextFetch); wait > 0 && !tokenRenewed(*refused, loadToken) {
+			step := min(wait, heartbeatInterval)
+			if *cached != nil {
+				(*cached).PI = int(math.Ceil(step.Seconds()))
+				data, _ := json.Marshal(*cached)
+				if _, err := rx.WriteWithoutResponse(data); err != nil {
+					return fmt.Errorf("BLE write: %w", err)
+				}
+			}
+			select {
+			case <-time.After(step):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
+		}
+
+		token, err := loadToken()
+		if err != nil {
+			// トークンが無い・切れているうちはファイルだけを見直し、Claude Code が更新するのを待つ。
+			// While there is no valid token, only the file is re-read until Claude Code refreshes it.
+			if !tokenWarned {
+				log.Printf("No usable token (%v) — start Claude Code in a terminal to refresh it", err)
+				tokenWarned = true
+			}
+			*cached = &payload{Ok: false}
+			*nextFetch = time.Now().Add(heartbeatInterval)
+			continue
+		}
+		tokenWarned = false
+
 		p, retryAfter := fetchUsage(ctx, token, cfg)
 
 		// コンテキストキャンセルはfetchUsageがnil,0を返す — BLE書き込みへ進まず即リターン。
@@ -695,47 +733,26 @@ func runSession(ctx context.Context, dev *bluetooth.Device, token string, cfg co
 			return ctx.Err()
 		}
 
-		// retryExpired は 401 シグナル → ok:false を送ってセッション終了
-		// retryExpired is the 401 signal → send ok:false then end session.
-		if retryAfter == retryExpired {
-			sendError(rx)
-			return errTokenExpired
-		}
-
-		var send *payload
-		switch {
-		case p != nil:
-			p.St = false // 取得成功 = 最新 / fetch succeeded = fresh
-			*cached = p  // セッションをまたいで保持 / keep across sessions
-			send = p
-		case *cached != nil:
-			send = *cached
-			send.St = true // フォールバック = 古い値 / fallback = stale value
-			log.Printf("Using cached (stale): %+v", *send)
-		default:
-			send = &payload{Ok: false}
-		}
-
-		// 実際の待機時間を先に確定してからPIに反映（rate limit中でもデバイスのタイムアウトがずれない）
-		// Compute actual wait first so PI reflects the real sleep interval,
-		// preventing the device from showing offline during long Retry-After backoffs.
 		wait := cfg.pollInterval
 		if retryAfter > 0 {
 			wait = retryAfter
-			log.Printf("Waiting %.0fs before retry...", wait.Seconds())
+			log.Printf("Waiting %.0fs before the next usage request...", wait.Seconds())
 		}
+		*nextFetch = time.Now().Add(wait)
+		*refused = ""
 
-		send.PI = int(wait.Seconds())
-		data, _ := json.Marshal(send)
-		if _, err := rx.WriteWithoutResponse(data); err != nil {
-			return fmt.Errorf("BLE write: %w", err)
-		}
-		log.Printf("Sent: %s", data)
-		// キャンセル時はポーリングスリープを中断 / Interrupt poll sleep on context cancel.
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return ctx.Err()
+		switch {
+		case retryAfter == retryExpired:
+			*refused = token
+			*cached = &payload{Ok: false} // トークン拒否 → オフライン画面 / token refused → offline screen
+		case p != nil:
+			*cached = p
+			log.Printf("Usage: session %d%% (resets in %dm), week %d%% (resets in %dm)", p.S, p.SR, p.W, p.WR)
+		case *cached != nil:
+			(*cached).St = true // フォールバック = 古い値 / fallback = stale value
+			log.Printf("Using cached (stale): %+v", **cached)
+		default:
+			*cached = &payload{Ok: false}
 		}
 	}
 }
