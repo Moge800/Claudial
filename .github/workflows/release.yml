@@ -1,7 +1,7 @@
 name: Release
 
-# GitHubでリリースを公開したときに firmware.bin と daemon（Windows / macOS）を自動ビルドし、書き込みスクリプトと一緒に添付する。
-# Automatically build firmware.bin and the daemon (Windows / macOS) when a GitHub Release is published, and attach them with the flash scripts.
+# GitHubでリリースを公開したときに firmware.bin と daemon（Windows / macOS / Linux）を自動ビルドし、書き込みスクリプトと一緒に添付する。
+# Automatically build firmware.bin and the daemon (Windows / macOS / Linux) when a GitHub Release is published, and attach them with the flash scripts.
 on:
   release:
     # created は下書きから作ったリリースでは発火しないため published を使う。
@@ -115,3 +115,33 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: daemon/claudial-daemon-macos.tar.gz
+
+  # ---- Daemon (Linux / Go) ----
+  build-daemon-linux:
+    name: Build daemon (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+
+      - name: Build daemon (x86_64)
+        working-directory: daemon
+        env:
+          # libc に依存しない1ファイルにして、どのディストリでも動くようにする。
+          # A single file that does not depend on the distribution's libc.
+          CGO_ENABLED: '0'
+        run: |
+          go build -o claudial-daemon .
+          # 起動できることを確かめる（保存済みアドレスを消すだけで終了する） / Check that it starts; this only clears the saved address and exits.
+          ./claudial-daemon --forget-device
+          tar -czf claudial-daemon-linux-x86_64.tar.gz claudial-daemon
+
+      - name: Upload daemon to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: daemon/claudial-daemon-linux-x86_64.tar.gz

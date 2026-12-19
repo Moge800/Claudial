@@ -105,6 +105,13 @@ curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-da
 
 The macOS build is not signed with an Apple developer certificate. If you download it with a browser instead, macOS blocks the first launch until you allow it in System Settings → Privacy & Security.
 
+**Linux** (x86_64): BlueZ is required. On ARM, such as a Raspberry Pi, build the daemon yourself (Option C).
+
+```bash
+curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-daemon-linux-x86_64.tar.gz | tar xz
+./claudial-daemon
+```
+
 #### Option B — Install script (build or download, your choice)
 
 ```
@@ -128,7 +135,7 @@ go build -ldflags "-H=windowsgui" -o claudial-daemon.exe .   # Windows
 go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
-> **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
+> **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) with v0.4.0; later versions have not been tested with a Dial on Linux — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
 > **macOS:** Verified on a MacBook Air with the manual build (daemon → BLE), including sign-in from the Keychain and reconnecting. `install.sh` has not been tested on macOS yet.
 
 > **How usage is read**
