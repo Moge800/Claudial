@@ -5,10 +5,12 @@ go 1.26
 require (
 	github.com/getlantern/systray v1.2.2
 	github.com/joho/godotenv v1.5.1
-	golang.org/x/sys v0.11.0
-	// v0.15.0 は Windows のスキャン中にメモリが漏れる（tinygo-org/bluetooth#451）。上げる前にスキャン中のメモリを測り直すこと。
-	// v0.15.0 leaks memory while scanning on Windows (tinygo-org/bluetooth#451); re-measure scan memory before upgrading.
-	tinygo.org/x/bluetooth v0.16.0
+	golang.org/x/sys v0.23.0
+	// v0.15.0 は Windows のスキャン中にメモリが漏れ（tinygo-org/bluetooth#451）、v0.16.0 は Dial の切断時に落ちる（#481）。
+	// 変えるときはスキャン中のメモリと、Dial の電源を入れ直したときの再接続を確かめること。
+	// v0.15.0 leaks memory while scanning on Windows (tinygo-org/bluetooth#451) and v0.16.0 crashes when the Dial
+	// disconnects (#481). Before changing it, re-measure scan memory and check a reconnect after power-cycling the Dial.
+	tinygo.org/x/bluetooth v0.17.0
 )
 
 require (
@@ -22,13 +24,13 @@ require (
 	github.com/go-stack/stack v1.8.0 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/oxtoacart/bpool v0.0.0-20190530202638-03653db5a59c // indirect
-	github.com/saltosystems/winrt-go v0.0.0-20260317170058-9c2fec580d96 // indirect
+	github.com/saltosystems/winrt-go v0.0.0-20261015065339-8ef619c103a3 // indirect
 	github.com/sirupsen/logrus v1.9.3 // indirect
-	github.com/soypat/cyw43439 v0.1.2-0.20260731160358-f2a6af121857 // indirect
-	github.com/soypat/lneto v0.3.2 // indirect
+	github.com/soypat/cyw43439 v0.2.0 // indirect
+	github.com/soypat/lneto v0.4.0 // indirect
 	github.com/soypat/seqs v0.0.0-20260125140838-2c1c6b1bd69e // indirect
-	github.com/tinygo-org/cbgo v0.0.4 // indirect
+	github.com/tinygo-org/cbgo v0.1.0 // indirect
 	github.com/tinygo-org/pio v0.3.0 // indirect
 	golang.org/x/exp v0.0.0-20260727155853-b88d891fe743 // indirect
-	tinygo.org/x/espradio v0.3.0 // indirect
+	tinygo.org/x/espradio v0.5.0 // indirect
 )
