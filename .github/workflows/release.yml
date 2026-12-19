@@ -1,12 +1,15 @@
 name: Release
 
-# GitHubでリリースを公開したときに firmware.bin と daemon.exe を自動ビルドし、書き込みスクリプトと一緒に添付する。
-# Automatically build firmware.bin and daemon.exe when a GitHub Release is published, and attach them with the flash scripts.
+# GitHubでリリースを公開したときに firmware.bin と daemon（Windows / macOS / Linux）を自動ビルドし、書き込みスクリプトと一緒に添付する。
+# Automatically build firmware.bin and the daemon (Windows / macOS / Linux) when a GitHub Release is published, and attach them with the flash scripts.
 on:
   release:
     # created は下書きから作ったリリースでは発火しないため published を使う。
     # created does not fire for releases made from a draft, so use published.
     types: [published]
+  # リリース前に Actions の画面からビルドだけを試すため。添付はしない。
+  # Lets the builds be tried from the Actions tab before a release; nothing is attached.
+  workflow_dispatch:
 
 permissions:
   contents: write  # softprops/action-gh-release がリリースにファイルを添付するために必要
@@ -51,6 +54,7 @@ jobs:
             0x10000 firmware/.pio/build/m5stack-stamps3/firmware.bin
 
       - name: Upload firmware to release
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -74,6 +78,70 @@ jobs:
         run: cd daemon && go build -ldflags "-H=windowsgui" -o claudial-daemon.exe .
 
       - name: Upload daemon to release
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: daemon/claudial-daemon.exe
+
+  # ---- Daemon (macOS / Go) ----
+  build-daemon-macos:
+    name: Build daemon (macOS)
+    runs-on: macos-latest
+    env:
+      # ビルド機より古い macOS でも起動できるよう、Go 1.26 の下限に合わせる。
+      # Go 1.26's minimum, so that it starts on macOS versions older than the build machine's.
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+
+      - name: Build daemon (Apple silicon + Intel)
+        working-directory: daemon
+        run: |
+          CGO_ENABLED=1 GOARCH=arm64 go build -o claudial-arm64 .
+          CGO_ENABLED=1 GOARCH=amd64 go build -o claudial-amd64 .
+          lipo -create -output claudial-daemon claudial-arm64 claudial-amd64
+          codesign --force --sign - claudial-daemon
+          # 起動できることを確かめる（保存済みアドレスを消すだけで終了する） / Check that it starts; this only clears the saved address and exits.
+          ./claudial-daemon --forget-device
+          tar -czf claudial-daemon-macos.tar.gz claudial-daemon
+
+      - name: Upload daemon to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: daemon/claudial-daemon-macos.tar.gz
+
+  # ---- Daemon (Linux / Go) ----
+  build-daemon-linux:
+    name: Build daemon (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+
+      - name: Build daemon (x86_64)
+        working-directory: daemon
+        env:
+          # libc に依存しない1ファイルにして、どのディストリでも動くようにする。
+          # A single file that does not depend on the distribution's libc.
+          CGO_ENABLED: '0'
+        run: |
+          go build -o claudial-daemon .
+          # 起動できることを確かめる（保存済みアドレスを消すだけで終了する） / Check that it starts; this only clears the saved address and exits.
+          ./claudial-daemon --forget-device
+          tar -czf claudial-daemon-linux-x86_64.tar.gz claudial-daemon
+
+      - name: Upload daemon to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: daemon/claudial-daemon-linux-x86_64.tar.gz

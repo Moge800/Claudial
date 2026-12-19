@@ -94,7 +94,23 @@ Claudial/
 
 #### 方法A — ビルド済みバイナリをダウンロード（Go不要）
 
-[最新リリース](https://github.com/Moge800/Claudial/releases/latest) から `claudial-daemon.exe` をダウンロードし、好きな場所に置いて実行するだけです。
+**Windows:** [最新リリース](https://github.com/Moge800/Claudial/releases/latest) から `claudial-daemon.exe` をダウンロードし、好きな場所に置いて実行するだけです。
+
+**macOS**（Apple シリコン / Intel）: デーモンを置きたいフォルダで、ターミナルから次を実行します。
+
+```bash
+curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-daemon-macos.tar.gz | tar xz
+./claudial-daemon
+```
+
+macOS 版は Apple の開発者証明書で署名していません。ブラウザでダウンロードした場合は最初の起動がブロックされるので、「システム設定」→「プライバシーとセキュリティ」で許可してください。
+
+**Linux**（x86_64）: BlueZ が必要です。Raspberry Pi などの ARM では、自分でビルドしてください（方法C）。
+
+```bash
+curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-daemon-linux-x86_64.tar.gz | tar xz
+./claudial-daemon
+```
 
 #### 方法B — インストールスクリプト（ダウンロードかビルドかを選択）
 
@@ -119,7 +135,7 @@ go build -ldflags "-H=windowsgui" -o claudial-daemon.exe .   # Windows
 go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
-> **Linux:** Arch Linux で flash → daemon → BLE まで動作確認済みです — Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
+> **Linux:** v0.4.0 を Arch Linux で flash → daemon → BLE まで動作確認済みです。現在の Bluetooth ライブラリでの接続と再接続も、Ubuntu 22.04 で確認しました — Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
 > **macOS:** MacBook Air で、手動ビルドしたデーモンの動作（デーモン → BLE）を確認済みです。Keychain からのログイン情報の読み取りと再接続も確認しました。`install.sh` は macOS では未検証です。
 
 > **使用量の取得方法**
