@@ -217,6 +217,16 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
+// tokenRenewed は、エンドポイントに拒否されたトークンが新しいものに替わっていれば true。
+// tokenRenewed reports whether the token the endpoint refused has been replaced by a new one.
+func tokenRenewed(refused string, load func() (string, error)) bool {
+	if refused == "" {
+		return false
+	}
+	token, err := load()
+	return err == nil && token != refused
+}
+
 func fetchUsage(ctx context.Context, token string, cfg config) (p *payload, retryAfter time.Duration) {
 	req, err := http.NewRequestWithContext(ctx, "GET", usageURL, nil)
 	if err != nil {
@@ -524,6 +534,7 @@ func run(ctx context.Context, cfg config) error {
 	// 再接続のたびに取得し直すと回数制限を食うので、次の取得時刻も接続をまたいで保持する。
 	// Refetching on every reconnect would drain the rate limit, so the next fetch time survives reconnects too.
 	var nextFetch time.Time
+	var refused string // エンドポイントに拒否されたトークン / the token the endpoint refused, if any
 	knownAddr, haveKnown := loadAddress(cfg.deviceName)
 	waiting := false // 接続待ちログを一度だけ出すためのフラグ / log the waiting state only once
 	scanRetryWait := time.Duration(0)
@@ -619,7 +630,7 @@ func run(ctx context.Context, cfg config) error {
 		scanRetryWait = 0
 		log.Println("Connected!")
 
-		if err := runSession(ctx, &dev, cfg, &cached, &nextFetch); err != nil {
+		if err := runSession(ctx, &dev, cfg, &cached, &nextFetch, &refused); err != nil {
 			dev.Disconnect()
 			if ctx.Err() != nil {
 				return nil // キャンセルによるセッション終了は正常 / clean exit on cancel
@@ -640,7 +651,7 @@ func mustUUID(s string) bluetooth.UUID {
 	return u
 }
 
-func runSession(ctx context.Context, dev *bluetooth.Device, cfg config, cached **payload, nextFetch *time.Time) error {
+func runSession(ctx context.Context, dev *bluetooth.Device, cfg config, cached **payload, nextFetch *time.Time, refused *string) error {
 	// Connect完了後にキャンセルが到着していた場合はDiscoverServices（非対応）の前に終了する。
 	// Exit before DiscoverServices (non-cancellable) if ctx was cancelled after Connect returned.
 	if ctx.Err() != nil {
@@ -703,7 +714,9 @@ func runSession(ctx context.Context, dev *bluetooth.Device, cfg config, cached *
 		// 次の取得時刻までは、再接続直後でもエンドポイントを呼ばず、手元の値を一定間隔で送り直す。
 		// Until the next fetch is due, reconnects included, the endpoint is left alone and the
 		// current value is resent every heartbeat.
-		if wait := time.Until(*nextFetch); wait > 0 {
+		// 例外は拒否されたトークンが更新されたときで、待たずに取得する。
+		// The exception is a refused token that has been renewed: that is fetched with at once.
+		if wait := time.Until(*nextFetch); wait > 0 && !tokenRenewed(*refused, loadToken) {
 			step := min(wait, heartbeatInterval)
 			if *cached != nil {
 				(*cached).PI = int(math.Ceil(step.Seconds()))
@@ -748,9 +761,11 @@ func runSession(ctx context.Context, dev *bluetooth.Device, cfg config, cached *
 			log.Printf("Waiting %.0fs before the next usage request...", wait.Seconds())
 		}
 		*nextFetch = time.Now().Add(wait)
+		*refused = ""
 
 		switch {
 		case retryAfter == retryExpired:
+			*refused = token
 			*cached = &payload{Ok: false} // トークン拒否 → オフライン画面 / token refused → offline screen
 		case p != nil:
 			*cached = p
