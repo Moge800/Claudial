@@ -2,8 +2,6 @@
 
 **[日本語版 README はこちら](README_jp.md)**
 
-> **Note:** Renamed from *Clawdial* to *Claudial* for clarity and to avoid confusion with tools in the OpenClaw ecosystem.
-
 A **Claude Code usage monitor** running on M5Stack Dial (ESP32-S3).
 
 Just place it on your desk. Your session and weekly usage stay on display, refreshed every 15 minutes — a double beep warns you as you approach your limit, and a continuous alert fires when you reach it. Rotate the dial to adjust the threshold on the fly.
