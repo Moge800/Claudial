@@ -94,7 +94,16 @@ Claudial/
 
 #### 方法A — ビルド済みバイナリをダウンロード（Go不要）
 
-[最新リリース](https://github.com/Moge800/Claudial/releases/latest) から `claudial-daemon.exe` をダウンロードし、好きな場所に置いて実行するだけです。
+**Windows:** [最新リリース](https://github.com/Moge800/Claudial/releases/latest) から `claudial-daemon.exe` をダウンロードし、好きな場所に置いて実行するだけです。
+
+**macOS**（Apple シリコン / Intel）: デーモンを置きたいフォルダで、ターミナルから次を実行します。
+
+```bash
+curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-daemon-macos.tar.gz | tar xz
+./claudial-daemon
+```
+
+macOS 版は Apple の開発者証明書で署名していません。ブラウザでダウンロードした場合は最初の起動がブロックされるので、「システム設定」→「プライバシーとセキュリティ」で許可してください。
 
 #### 方法B — インストールスクリプト（ダウンロードかビルドかを選択）
 

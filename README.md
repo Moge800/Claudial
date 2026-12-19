@@ -94,7 +94,16 @@ After flashing, you can unplug the USB cable. Normal use is USB-C power (charger
 
 #### Option A — Download pre-built binary (no Go required)
 
-Download `claudial-daemon.exe` from the [latest release](https://github.com/Moge800/Claudial/releases/latest), place it anywhere you like, and run it. That's it.
+**Windows:** Download `claudial-daemon.exe` from the [latest release](https://github.com/Moge800/Claudial/releases/latest), place it anywhere you like, and run it. That's it.
+
+**macOS** (Apple silicon / Intel): Run this in Terminal, in the folder where you want to keep the daemon.
+
+```bash
+curl -L https://github.com/Moge800/Claudial/releases/latest/download/claudial-daemon-macos.tar.gz | tar xz
+./claudial-daemon
+```
+
+The macOS build is not signed with an Apple developer certificate. If you download it with a browser instead, macOS blocks the first launch until you allow it in System Settings → Privacy & Security.
 
 #### Option B — Install script (build or download, your choice)
 
