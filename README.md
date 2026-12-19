@@ -2,11 +2,9 @@
 
 **[日本語版 README はこちら](README_jp.md)**
 
-> **Note:** Renamed from *Clawdial* to *Claudial* for clarity and to avoid confusion with tools in the OpenClaw ecosystem.
-
 A **Claude Code usage monitor** running on M5Stack Dial (ESP32-S3).
 
-Just place it on your desk. Session and weekly API usage are displayed in real time — a double beep warns you as you approach your limit, and a continuous alert fires when you reach it. Rotate the dial to adjust the threshold on the fly.
+Just place it on your desk. Your session and weekly usage stay on display, refreshed every 15 minutes — a double beep warns you as you approach your limit, and a continuous alert fires when you reach it. Rotate the dial to adjust the threshold on the fly.
 
 <table role="presentation"><tr>
 <td><img src="assets/device.jpg" width="180" alt="Claudial on desk"></td>
@@ -122,7 +120,7 @@ go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
 > **Linux:** Verified end-to-end on Arch Linux (flash → daemon → BLE) — Linux support contributed by [@agricartel](https://github.com/agricartel) ([#24](https://github.com/Moge800/Claudial/pull/24)), thanks! Other distros should work: `install.sh` checks BlueZ, `bluetooth.service`, and group permissions for you.
-> **macOS:** The code compiles and runs, but has not been tested yet.
+> **macOS:** Verified on a MacBook Air with the manual build (daemon → BLE), including sign-in from the Keychain and reconnecting. `install.sh` has not been tested on macOS yet.
 
 > **How usage is read**
 > Every 15 minutes the daemon asks the endpoint behind Claude Code's `/usage` command for your session and weekly usage, signed in as you through Claude Code. It sends no message, so it uses no tokens and never starts a 5-hour window. The endpoint is not publicly documented and may change, and its rate limit is shared with Claude Code's own `/usage`, so the interval can't go below 5 minutes. Between readings the daemon resends the latest values to the Dial every minute.
@@ -139,7 +137,7 @@ Use the startup registration option in `install.bat` / `install.sh` to launch it
 3. Delete the startup shortcut: open `shell:startup` in Explorer and remove `Claudial.lnk`
 
 > **Keeping the sign-in fresh**
-> The daemon reads Claude Code's sign-in from `~/.claude/.credentials.json`. It expires after about 8 hours, and only Claude Code running in a terminal (`claude`) renews that file; the Claude desktop app keeps its sign-in elsewhere. If the Dial shows the offline screen and the log says `No usable token`, start `claude` in a terminal once (or run `claude login`). The daemon picks up the new sign-in within a minute.
+> The daemon reads Claude Code's sign-in from `~/.claude/.credentials.json` (on macOS, from the Keychain item `Claude Code-credentials`). It expires after about 8 hours, and only Claude Code running in a terminal (`claude`) renews it; the Claude desktop app keeps its sign-in elsewhere. If the Dial shows the offline screen and the log says `No usable token`, start `claude` in a terminal once (or run `claude login`). The daemon picks up the new sign-in within a minute.
 
 **Replacing a Dial on macOS**
 

@@ -2,11 +2,9 @@
 
 **[English README is here](README.md)**
 
-> **注:** *Clawdial* から *Claudial* に改名しました。OpenClaw エコシステムのツールとの混同を避けるためです。
-
 M5Stack Dial（ESP32-S3）上で動く **Claude Code 使用量モニター**。
 
-デスクに置くだけ。セッション・週間の API 使用率をリアルタイム表示し、閾値に近づくとダブルビープ、到達すると継続的な警告音で知らせます。ダイヤルを回して閾値をその場で調整できます。
+デスクに置くだけ。セッション・週間の使用率を常時表示し（15分ごとに更新）、閾値に近づくとダブルビープ、到達すると継続的な警告音で知らせます。ダイヤルを回して閾値をその場で調整できます。
 
 <table role="presentation"><tr>
 <td><img src="assets/device.jpg" width="180" alt="Claudial on desk"></td>
@@ -122,7 +120,7 @@ go build -o claudial-daemon .                                  # Linux / macOS
 ```
 
 > **Linux:** Arch Linux で flash → daemon → BLE まで動作確認済みです — Linux 対応は [@agricartel](https://github.com/agricartel) さんの貢献です（[#24](https://github.com/Moge800/Claudial/pull/24)）、ありがとうございます！ 他ディストリでも動くはずです — `install.sh` が BlueZ・`bluetooth.service`・グループ権限をチェックします。
-> **macOS:** ビルド・起動は可能ですが、動作未検証です。
+> **macOS:** MacBook Air で、手動ビルドしたデーモンの動作（デーモン → BLE）を確認済みです。Keychain からのログイン情報の読み取りと再接続も確認しました。`install.sh` は macOS では未検証です。
 
 > **使用量の取得方法**
 > デーモンは15分ごとに、Claude Code の `/usage` コマンドが使っている口から、セッションと週の使用率を取得します。認証には Claude Code のログイン情報を使います。メッセージを送らないので、トークンを消費せず、5時間枠を始めることもありません。この口は公式に文書化されておらず変わる可能性があります。また回数制限を Claude Code 自身の `/usage` と共有するため、間隔は5分より短くできません。取得の合間も、Dial には1分ごとに最新の値を送り直します。
@@ -139,7 +137,7 @@ go build -o claudial-daemon .                                  # Linux / macOS
 3. スタートアップショートカットを削除：エクスプローラーで `shell:startup` を開き `Claudial.lnk` を削除
 
 > **ログイン情報の更新について**
-> デーモンは Claude Code のログイン情報を `~/.claude/.credentials.json` から読みます。これは約8時間で期限が切れ、このファイルを更新するのはターミナルで動く Claude Code（`claude`）だけです。Claude デスクトップアプリはログイン情報を別の場所に保存します。Dial がオフライン画面になり、ログに `No usable token` と出ていたら、ターミナルで `claude` を一度起動してください（`claude login` でも構いません）。1分以内にデーモンが新しいログイン情報を読み込みます。
+> デーモンは Claude Code のログイン情報を `~/.claude/.credentials.json`（macOS では Keychain の `Claude Code-credentials`）から読みます。これは約8時間で期限が切れ、これを更新するのはターミナルで動く Claude Code（`claude`）だけです。Claude デスクトップアプリはログイン情報を別の場所に保存します。Dial がオフライン画面になり、ログに `No usable token` と出ていたら、ターミナルで `claude` を一度起動してください（`claude login` でも構いません）。1分以内にデーモンが新しいログイン情報を読み込みます。
 
 **macOS で Dial を交換した場合**
 

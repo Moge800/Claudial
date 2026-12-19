@@ -284,6 +284,15 @@ func TestExtractTokenReadsOnlyClaudeToken(t *testing.T) {
 	}
 }
 
+func TestDecodeKeychainPlainAndHex(t *testing.T) {
+	const j = `{"claudeAiOauth":{"accessToken":"tok","expiresAt":1}}`
+	for _, out := range []string{j + "\n", fmt.Sprintf("%x\n", j)} {
+		if tok, ok := extractToken(decodeKeychain([]byte(out))); !ok || tok.AccessToken != "tok" {
+			t.Fatalf("decodeKeychain(%q) gave %+v, %v", out, tok, ok)
+		}
+	}
+}
+
 func TestOAuthTokenExpired(t *testing.T) {
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
