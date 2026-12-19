@@ -321,3 +321,25 @@ func TestPollIntervalDefaultAndFloor(t *testing.T) {
 		t.Fatalf("poll interval from 1800 = %s, want 30m", got)
 	}
 }
+
+func TestTokenRenewed(t *testing.T) {
+	load := func(token string, err error) func() (string, error) {
+		return func() (string, error) { return token, err }
+	}
+	tests := []struct {
+		name    string
+		refused string
+		load    func() (string, error)
+		want    bool
+	}{
+		{"nothing refused", "", load("new", nil), false},
+		{"still the refused token", "old", load("old", nil), false},
+		{"renewed", "old", load("new", nil), true},
+		{"no usable token", "old", load("", errTokenExpired), false},
+	}
+	for _, tt := range tests {
+		if got := tokenRenewed(tt.refused, tt.load); got != tt.want {
+			t.Errorf("%s: tokenRenewed() = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
